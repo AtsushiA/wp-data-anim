@@ -159,6 +159,15 @@ function wp_data_anim_render_block( string $block_content, array $block ): strin
 	}
 
 	// 最初のタグの閉じ '>' の直前に属性を挿入する。
-	return preg_replace( '/^(<[a-zA-Z][^>]*)>/', '$1' . $attr_string . '>', $block_content, 1 );
+	// 置換文字列に属性値を直接連結すると、値中の "$1" "\0" などが後方参照として
+	// 展開され属性の引用符が崩れる（XSS）ため、コールバックでリテラルとして挿入する。
+	return preg_replace_callback(
+		'/^(<[a-zA-Z][^>]*)>/',
+		static function ( array $matches ) use ( $attr_string ): string {
+			return $matches[1] . $attr_string . '>';
+		},
+		$block_content,
+		1
+	);
 }
 add_filter( 'render_block', 'wp_data_anim_render_block', 10, 2 );
