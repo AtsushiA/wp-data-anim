@@ -21,6 +21,12 @@ define( 'WP_DATA_ANIM_VERSION', '1.2.3' );
 // data-anim ライブラリのバージョンを固定（CDN から取得するため意図しないアップデートを防ぐ）。
 define( 'WP_DATA_ANIM_LIB_VERSION', '1.0.0' );
 
+// 上記バージョンの dist/data-anim.min.js の SRI ハッシュ（sha384）。
+// CDN 上のファイルが改ざんされた場合にブラウザが実行を拒否する。
+// ライブラリのバージョンを変更する際は必ずこの値も再計算すること:
+// curl -sL https://unpkg.com/data-anim@<ver>/dist/data-anim.min.js | openssl dgst -sha384 -binary | openssl base64 -A
+define( 'WP_DATA_ANIM_LIB_INTEGRITY', 'sha384-96akNHJUagx1t2iA3K74+7eWvTmYACNJytX92bkhRD+2cxLKFn8qmWMXSh2VP4K7' );
+
 /**
  * Align-wide テーマサポートを追加する。
  *
@@ -78,9 +84,10 @@ function wp_data_anim_enqueue_frontend(): void {
 		'data-anim',
 		'https://unpkg.com/data-anim@' . WP_DATA_ANIM_LIB_VERSION . '/dist/data-anim.min.js',
 		array(),
-		WP_DATA_ANIM_LIB_VERSION,
+		null,
 		true
 	);
+	wp_script_add_data( 'data-anim', 'integrity', WP_DATA_ANIM_LIB_INTEGRITY );
 
 	// bounceInUp / bounceInDown の to キーフレームに opacity が含まれないため、
 	// アニメーション終了後にライブラリの opacity:0 CSS が復活して要素が消える問題を修正する。
@@ -92,6 +99,40 @@ function wp_data_anim_enqueue_frontend(): void {
 	);
 }
 add_action( 'wp_enqueue_scripts', 'wp_data_anim_enqueue_frontend' );
+
+/**
+ * CDN から読み込む data-anim の script タグに SRI 属性を付与する。
+ *
+ * wp_script_add_data() で登録した integrity 値を読み出し、integrity と
+ * crossorigin="anonymous" を src 付きの外部 script タグにのみ追加する
+ * （同じ $tag に含まれるインラインスクリプトには src が無いため対象外）。
+ *
+ * @param string $tag    script タグの HTML。
+ * @param string $handle スクリプトのハンドル名。
+ * @return string
+ */
+function wp_data_anim_add_sri_attributes( string $tag, string $handle ): string {
+	if ( 'data-anim' !== $handle ) {
+		return $tag;
+	}
+
+	$integrity = wp_scripts()->get_data( $handle, 'integrity' );
+	if ( empty( $integrity ) || false !== strpos( $tag, ' integrity=' ) ) {
+		return $tag;
+	}
+
+	$attrs = ' integrity="' . esc_attr( $integrity ) . '" crossorigin="anonymous"';
+
+	return preg_replace_callback(
+		'/<script\b(?=[^>]*\ssrc=)/',
+		static function () use ( $attrs ): string {
+			return '<script' . $attrs;
+		},
+		$tag,
+		1
+	);
+}
+add_filter( 'script_loader_tag', 'wp_data_anim_add_sri_attributes', 10, 2 );
 
 /**
  * ブロックのレンダリング時に data-* 属性を HTML へ注入する。
